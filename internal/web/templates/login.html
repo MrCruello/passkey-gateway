@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>{{if .D.App}}Sign in to open {{.D.App}}{{else}}Sign in{{end}}</h1>
+<p class="muted">Use the passkey saved on this device, your phone or a security key.</p>
+<button class="main wide" id="login" data-next="{{.D.Next}}">Sign in with a passkey</button>
+{{end}}

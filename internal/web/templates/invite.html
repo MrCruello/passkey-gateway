@@ -1,0 +1,6 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+<p>Send this link to {{.D.User.Name}} privately. It works once, within 24 hours, and is shown only now. Anyone who has it can sign in as this user.</p>
+<div class="link" id="link">{{.D.URL}}</div>
+<div class="actions"><button class="main" data-copy="#link">Copy</button><a href="/admin/users/{{.D.User.ID}}">Choose which applications they can open</a></div>
+{{end}}

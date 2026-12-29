@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="head"><h1>Applications</h1><a class="button main" href="/admin/apps/new">Add application</a></div>
+{{if .D}}
+<div class="scroll"><table>
+<thead><tr><th>Name</th><th>Public address</th><th>Gateway port</th><th>Application address</th><th>Status</th></tr></thead>
+<tbody>{{range .D}}<tr>
+  <th scope="row"><a href="/admin/apps/{{.ID}}">{{.Name}}</a></th>
+  <td>{{host .PublicURL}}</td><td>{{.Port}}</td><td>{{.Upstream}}</td>
+  <td>{{if .Running}}Port open{{else if .Problem}}<span class="state-bad">Port not open: {{.Problem}}</span>{{else}}Off{{end}}</td>
+</tr>{{end}}</tbody></table></div>
+<p><br>After adding or changing a hostname or port, update the <a href="/admin/tunnel">tunnel rules</a>.</p>
+{{else}}
+<div class="empty"><p>No applications yet. Each one gets its own public address and its own gateway port.</p></div>
+{{end}}
+{{end}}

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Browser tests for Passkey Gateway",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

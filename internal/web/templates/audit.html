@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>Audit log</h1>
+<p class="muted">Entries are kept for 90 days.</p>
+{{if .D.Entries}}<div class="scroll"><table>
+<thead><tr><th>Time</th><th>User</th><th>Event</th><th>Details</th><th>Address</th></tr></thead>
+<tbody>{{range .D.Entries}}<tr><td class="nowrap">{{time .At}}</td><td>{{.Actor}}</td><td class="nowrap">{{.Event}}</td><td>{{.Detail}}</td><td>{{.IP}}</td></tr>{{end}}</tbody>
+</table></div>{{else}}<div class="empty"><p>No entries.</p></div>{{end}}
+{{if .D.Older}}<p><br><a href="/admin/audit?before={{.D.Older}}">Older entries</a></p>{{end}}
+{{end}}

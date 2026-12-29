@@ -1,0 +1,42 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - if: runner.os == 'Linux'
+        run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go build -o passkey-gateway.exe ./cmd/passkey-gateway
+      - name: Install the test browser
+        working-directory: e2e
+        run: npm install && npx playwright install --with-deps chromium
+      - name: Browser test
+        run: node e2e/run.js ./passkey-gateway.exe
+      - name: Windows service test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/service-test.ps1 ./passkey-gateway.exe

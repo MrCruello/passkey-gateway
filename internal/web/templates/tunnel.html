@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Cloudflare Tunnel</h1>
+<p>Each hostname goes to its own gateway port. The gateway does not change your Cloudflare account, so copy these rules yourself.</p>
+
+<h2>Tunnel managed with a config file</h2>
+<p>Replace the <code>ingress</code> section of cloudflared's <code>config.yml</code>, then restart cloudflared.</p>
+<pre id="yaml">{{.D.YAML}}</pre>
+<button data-copy="#yaml">Copy</button>
+
+<h2>Tunnel managed in the Cloudflare dashboard</h2>
+<p>Add one public hostname per row, with an empty path.</p>
+<div class="scroll"><table>
+<thead><tr><th>Hostname</th><th>Service</th></tr></thead>
+<tbody><tr><td>{{.D.Host}}</td><td>http://127.0.0.1:{{.D.Port}}</td></tr>
+{{range .D.Apps}}{{if .Enabled}}<tr><td>{{host .PublicURL}}</td><td>http://127.0.0.1:{{.Port}}</td></tr>{{end}}{{end}}</tbody></table></div>
+
+<h2>Keep in mind</h2>
+<p>Always send a hostname to its gateway port, never straight to the application, or sign-in is skipped. Do not add Cloudflare cache rules that ignore the origin's cache headers for these hostnames.</p>
+{{end}}

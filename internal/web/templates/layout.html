@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Passkey Gateway</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body data-fresh-for="{{.FreshFor}}">
+{{if .Me}}<header class="top"><div>
+  <nav aria-label="Main">
+    <a href="/" {{if eq .Nav "home"}}aria-current="page"{{end}}>My applications</a>
+    {{if .Me.Admin}}
+    <a href="/admin/apps" {{if eq .Nav "apps"}}aria-current="page"{{end}}>Manage applications</a>
+    <a href="/admin/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>Users</a>
+    <a href="/admin/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Audit log</a>
+    <a href="/admin/tunnel" {{if eq .Nav "tunnel"}}aria-current="page"{{end}}>Tunnel</a>
+    {{end}}
+  </nav>
+  <form class="who" method="post" action="/logout">{{.Me.UserName}} <button class="small">Sign out</button></form>
+</div></header>{{end}}
+<main {{if not .Me}}class="narrow"{{end}}>
+{{if .Notice}}<div class="note" role="status">{{.Notice}}</div>{{end}}
+<div class="note bad" id="error" role="alert" {{if not .Error}}hidden{{end}}>{{.Error}}</div>
+{{template "content" .}}
+<noscript><p class="note bad">Passkeys need JavaScript. Turn it on for this site to continue.</p></noscript>
+</main>
+</body>
+</html>

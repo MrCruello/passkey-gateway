@@ -1,0 +1,27 @@
+{{define "content"}}{{$a := .D.App}}
+<h1>{{.Title}}</h1>
+{{if $a.Problem}}<div class="note bad">Port {{$a.Port}} could not be opened: {{$a.Problem}}. The gateway keeps trying.</div>{{end}}
+<form class="stack" method="post" data-sensitive>
+  <label><span>Name</span><input type="text" name="name" value="{{$a.Name}}" maxlength="100" required autocomplete="off"></label>
+  <label><span>Public address</span><input type="url" name="public_url" value="{{$a.PublicURL}}" placeholder="https://app.example.com" required autocomplete="off">
+    <small>Its own domain or subdomain, served by your Cloudflare Tunnel.</small></label>
+  <label><span>Gateway port</span><input type="number" name="port" value="{{$a.Port}}" min="1" max="65535" required>
+    <small>The tunnel sends this hostname here. Each application needs a different port.</small></label>
+  <label><span>Application address</span><input type="url" name="upstream" value="{{$a.Upstream}}" placeholder="http://127.0.0.1:3000" required autocomplete="off">
+    <small>Where the application itself is listening.</small></label>
+  <fieldset><legend>Who can open it</legend>
+    {{range .D.Users}}<label class="check"><input type="checkbox" name="user" value="{{.ID}}" {{if .Checked}}checked{{end}}><span>{{.Name}}</span></label>{{end}}
+  </fieldset>
+  <fieldset><legend>Options</legend>
+    <label class="check"><input type="checkbox" name="enabled" {{if $a.Enabled}}checked{{end}}><span>Enabled</span></label>
+    <label class="check"><input type="checkbox" name="pass_host" {{if $a.PassHost}}checked{{end}}><span>Pass the public hostname to the application<small>Turn off if the application only accepts its own address.</small></span></label>
+    <label class="check"><input type="checkbox" name="insecure_tls" {{if $a.InsecureTLS}}checked{{end}}><span>Accept any certificate from the application<small>Only for https:// applications with a self-signed certificate.</small></span></label>
+  </fieldset>
+  <div class="actions"><button class="main">{{if $a.ID}}Save changes{{else}}Add application{{end}}</button><a href="/admin/apps">Cancel</a></div>
+</form>
+{{if $a.ID}}
+<h2>Delete application</h2>
+<p class="muted">The gateway stops serving it. The application itself is not touched.</p>
+<form method="post" action="/admin/apps/{{$a.ID}}/delete" data-sensitive data-confirm="Delete this application from the gateway?"><button class="danger">Delete application</button></form>
+{{end}}
+{{end}}

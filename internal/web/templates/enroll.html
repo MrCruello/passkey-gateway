@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>Create your passkey</h1>
+<p class="muted">You will sign in with your fingerprint, face, PIN or security key. There is no password.</p>
+<form id="enroll" class="stack">
+  <label><span>Name this passkey</span>
+    <input type="text" name="label" maxlength="64" autocomplete="off">
+    <small>Optional, such as Work laptop. It helps you tell your passkeys apart.</small></label>
+  <button class="main wide">Create passkey</button>
+</form>
+{{end}}

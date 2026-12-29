@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Your applications</h1>
+{{if .D.Apps}}
+<ul class="apps">{{range .D.Apps}}<li><a href="{{.PublicURL}}">{{.Name}}<span>{{host .PublicURL}}</span></a></li>{{end}}</ul>
+{{else}}
+<div class="empty">{{if .Me.Admin}}<p>You have no applications yet.</p><p><a href="/admin/apps/new">Add an application</a></p>{{else}}<p>No applications have been shared with you yet. Ask an administrator for access.</p>{{end}}</div>
+{{end}}
+
+<h2>Your passkeys</h2>
+{{if eq (len .D.Passkeys) 1}}<p class="muted">Add a second passkey on another device, so that losing this one does not lock you out.</p>{{end}}
+<div class="scroll"><table>
+<thead><tr><th>Name</th><th>Added</th><th>Last used</th><th aria-label="Actions"></th></tr></thead>
+<tbody>{{range .D.Passkeys}}<tr>
+  <th scope="row">{{.Label}}</th><td class="nowrap">{{time .Created}}</td><td class="nowrap">{{time .LastUsed}}</td>
+  <td class="end"><form method="post" action="/passkeys/{{.ID}}/delete" data-sensitive data-confirm="Remove the passkey &quot;{{.Label}}&quot;? Your other sessions will be signed out."><button class="small danger" aria-label="Remove {{.Label}}">Remove</button></form></td>
+</tr>{{end}}</tbody></table></div>
+<br>
+<form id="add-passkey" class="row">
+  <label><span>New passkey name</span><input type="text" name="label" maxlength="64" autocomplete="off" placeholder="Phone"></label>
+  <button>Add passkey</button>
+</form>
+{{end}}
