@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,6 +58,15 @@ class AppTest {
         Thread.sleep(3_000)
     }
 
+    private fun typeAddress(address: String) {
+        rule.onNodeWithText("Sign-in address", substring = true).performTextReplacement(address)
+        Thread.sleep(1_500) // the keyboard slides in and moves everything
+    }
+
+    /** Counts entries by their button, because the address being typed looks like an entry itself. */
+    private fun waitForGateways(count: Int) =
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Remove").fetchSemanticsNodes().size == count }
+
     private fun shot(name: String) {
         Thread.sleep(700)
         // Android refuses pictures of some screens, such as its PIN prompt.
@@ -87,16 +95,18 @@ class AppTest {
         }
 
         // Connect
-        rule.onNodeWithText("Sign-in address", substring = true).performTextInput("http://plain.example.com")
+        typeAddress("http://plain.example.com")
         tap("Add gateway")
         waitFor("must start with https", substring = true)
-        rule.onNodeWithText("Sign-in address", substring = true).performTextReplacement("Auth.Example.com")
+        typeAddress("Auth.Example.com")
         tap("Add gateway")
+        waitForGateways(1)
         waitFor("auth.example.com")
         // A corrected mistake is no longer shown.
         rule.waitUntil(5_000) { rule.onAllNodesWithText("must start with https", substring = true).fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithText("Sign-in address", substring = true).performTextInput("other.example.com")
+        typeAddress("other.example.com")
         tap("Add gateway")
+        waitForGateways(2)
         waitFor("other.example.com")
         shot("1-gateways")
         rule.onAllNodesWithText("Remove")[1].performScrollTo().performClick()
@@ -105,7 +115,7 @@ class AppTest {
 
         // Set up
         rule.onNodeWithText("This device").performClick()
-        rule.onNodeWithText("Sign-in address", substring = true).performTextInput("auth.example.com")
+        typeAddress("auth.example.com")
         shot("2-setup")
         tap("Set up and start")
         waitFor("Running")
