@@ -17,3 +17,5 @@ node_modules/
 *.keystore
 /android/result.txt
 /android/shots/
+/android/web.test
+/android/go.txt

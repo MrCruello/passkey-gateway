@@ -68,6 +68,13 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;$NDK" > /dev/null
       - name: Build the gateway library
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" ./android/build-gateway.sh
+      - name: Build the Go tests for the emulator
+        run: go test -c -o android/web.test ./internal/web
+        env:
+          GOOS: android
+          GOARCH: amd64
+          CGO_ENABLED: "1"
+          CC: /usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang
       - name: Build the app
         working-directory: android
         run: ./gradlew assembleDebug assembleDebugAndroidTest lintDebug

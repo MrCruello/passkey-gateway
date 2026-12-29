@@ -17,6 +17,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
 rm -f result.txt
+# The Go tests for sign-in, access and proxying, built by CI for the emulator.
+adb push web.test /data/local/tmp/web.test > /dev/null
+adb shell "cd /data/local/tmp && TMPDIR=/data/local/tmp ./web.test -test.v" > go.txt || { cat go.txt; fail "Go tests"; }
+grep -E '^(---|PASS|ok)' go.txt
+
 # Separately, because both use the one gateway that a process can run.
 for class in GatewayTest AppTest; do
   adb shell am instrument -w -e class "$app.$class" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee -a result.txt

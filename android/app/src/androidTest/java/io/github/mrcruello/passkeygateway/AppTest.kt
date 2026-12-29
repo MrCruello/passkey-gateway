@@ -11,9 +11,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,11 +43,21 @@ class AppTest {
 
     private fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
 
+    private fun inFront() = rule.activityRule.scenario.state == Lifecycle.State.RESUMED
+
+    private fun openPrompt() {
+        tap("Create recovery link")
+        rule.waitUntil(10_000) { !inFront() }
+        Thread.sleep(3_000)
+    }
+
     private fun shot(name: String) {
         Thread.sleep(700)
+        // Android refuses pictures of some screens, such as its PIN prompt.
+        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
         val dir = File(instrumentation.targetContext.filesDir, "shots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use {
-            instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
+            picture.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 
@@ -115,18 +127,23 @@ class AppTest {
         shell("locksettings set-pin 1357")
         assertTrue(rule.activity.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure)
         try {
-            tap("Create recovery link")
-            Thread.sleep(4_000)
-            shell("input keyevent KEYCODE_BACK")
-            Thread.sleep(1_000)
-            shell("input keyevent KEYCODE_BACK")
-            Thread.sleep(2_000)
-            // Going back must not create one. The app may have been left, so return to it.
-            shell("am start -n ${rule.activity.packageName}/.MainActivity --activity-single-top")
+            // Going back must not create a link.
+            openPrompt()
+            repeat(3) {
+                if (!inFront()) shell("input keyevent KEYCODE_BACK")
+                Thread.sleep(2_000)
+            }
+            assertTrue("the prompt did not close", inFront())
             waitFor("Create recovery link")
             assertEquals(0, rule.onAllNodesWithText("/enroll#", substring = true).fetchSemanticsNodes().size)
-            tap("Create recovery link")
-            Thread.sleep(4_000)
+
+            // Neither must a wrong PIN.
+            openPrompt()
+            shell("input text 2468")
+            shell("input keyevent KEYCODE_ENTER")
+            Thread.sleep(2_000)
+            assertFalse("a wrong PIN was accepted", inFront())
+            repeat(6) { shell("input keyevent KEYCODE_DEL") }
             shot("4-confirm")
             shell("input text 1357")
             shell("input keyevent KEYCODE_ENTER")
