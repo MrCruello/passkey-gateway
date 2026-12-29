@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
-	_ "modernc.org/sqlite"
 )
 
 var (
@@ -104,7 +103,7 @@ type Store struct {
 }
 
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate")
+	db, err := sql.Open(driver, path+options)
 	if err != nil {
 		return nil, err
 	}
