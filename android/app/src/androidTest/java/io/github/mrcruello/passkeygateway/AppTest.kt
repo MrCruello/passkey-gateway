@@ -155,10 +155,19 @@ class AppTest {
         tap("Start")
         waitFor("Running")
         rule.waitUntil(10_000) { answers(7000) }
-        Thread.sleep(5_000) // until the screen has caught up and nothing moves under the next tap
+        val lost = (1..12).mapNotNull { round ->
+            repeat(1 + round % 4) {
+                tap("Stop")
+                tap("Start")
+            }
+            Thread.sleep(4_000) // until the screen has caught up and nothing moves under the next tap
+            if (inBackground() && notified() && answers(7000)) return@mapNotNull null
+            shot("lost-$round")
+            "round $round: service=${inBackground()} notification=${notified()} answers=${answers(7000)}\n" +
+                shell("dumpsys activity services ${instrumentation.targetContext.packageName}").take(3_000)
+        }
         shot("4-after-quick-taps")
-        assertTrue("runs without its service", inBackground())
-        assertTrue("runs without its notification", notified())
+        assertTrue(lost.joinToString("\n"), lost.isEmpty())
 
         // Recovery is refused without a screen lock, and needs it otherwise
         tap("Create recovery link")
