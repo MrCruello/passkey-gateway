@@ -7,22 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
-	"net/http"
-	"net/netip"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
-	"time"
 
-	"github.com/MrCruello/passkey-gateway/internal/auth"
-	"github.com/MrCruello/passkey-gateway/internal/proxy"
-	"github.com/MrCruello/passkey-gateway/internal/store"
-	"github.com/MrCruello/passkey-gateway/internal/web"
+	"github.com/MrCruello/passkey-gateway/internal/gateway"
 	"github.com/MrCruello/passkey-gateway/internal/winsvc"
 )
 
@@ -64,7 +54,15 @@ func command(name string, args []string) error {
 		bind := fs.String("bind", "127.0.0.1", "IP address to listen on; keep the default when cloudflared runs on this machine")
 		admin := fs.String("admin", "admin", "name of the first administrator")
 		fs.Parse(args)
-		return setup(*data, *authURL, *port, *bind, *admin)
+		if *authURL == "" {
+			return errors.New("setup needs -auth-url, e.g. -auth-url https://auth.example.com")
+		}
+		link, err := gateway.Setup(*data, *authURL, *port, *bind, *admin, winsvc.SecureDir)
+		if err != nil {
+			return err
+		}
+		fmt.Printf(setupDone, *data, link.Ingress, link.Host, link.URL)
+		return nil
 	case "run":
 		fs.Parse(args)
 		if winsvc.IsService() {
@@ -79,7 +77,7 @@ func command(name string, args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(dbPath(dir)); err != nil {
+		if !gateway.Exists(dir) {
 			return errors.New("run setup first")
 		}
 		if err := winsvc.Install(dir); err != nil {
@@ -103,7 +101,12 @@ func command(name string, args []string) error {
 	case "recover-admin":
 		admin := fs.String("name", "admin", "administrator to recover, or to create if there is none by that name")
 		fs.Parse(args)
-		return recoverAdmin(*data, *admin)
+		link, err := gateway.RecoverAdmin(*data, *admin, "command line")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Open this link within 24 hours to create a passkey for %s:\n\n   %s\n\nExisting passkeys still work. Remove lost ones in the administration pages.\n", *admin, link)
+		return nil
 	case "version":
 		fmt.Println(version)
 		return nil
@@ -114,57 +117,7 @@ func command(name string, args []string) error {
 	return fmt.Errorf("unknown command %q; run passkey-gateway help", name)
 }
 
-func dbPath(dir string) string { return filepath.Join(dir, "gateway.db") }
-
-func openExisting(dir string) (*store.Store, error) {
-	if _, err := os.Stat(dbPath(dir)); err != nil {
-		return nil, fmt.Errorf("no gateway data in %s (%w); run setup first, or pass -data", dir, err)
-	}
-	return store.Open(dbPath(dir))
-}
-
-func setup(dir, rawURL string, port int, bind, admin string) error {
-	if rawURL == "" {
-		return errors.New("setup needs -auth-url, e.g. -auth-url https://auth.example.com")
-	}
-	authURL, err := proxy.ParsePublicURL(rawURL)
-	if err != nil {
-		return err
-	}
-	if port < 1 || port > 65535 {
-		return errors.New("the port must be between 1 and 65535")
-	}
-	if _, err := netip.ParseAddr(bind); err != nil {
-		return errors.New("-bind must be an IP address")
-	}
-	if _, err := os.Stat(dbPath(dir)); err == nil {
-		return fmt.Errorf("%s already holds a gateway; use recover-admin for a new enrollment link", dir)
-	}
-	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
-		return fmt.Errorf("%s is not empty; remove its contents or pass another folder with -data", dir)
-	}
-	if err := winsvc.SecureDir(dir); err != nil {
-		return fmt.Errorf("prepare %s: %w", dir, err)
-	}
-	st, err := store.Open(dbPath(dir))
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	for k, v := range map[string]string{"auth_url": authURL.String(), "port": strconv.Itoa(port), "bind": bind} {
-		if err := st.SetSetting(k, v); err != nil {
-			return err
-		}
-	}
-	id, err := st.CreateUser(admin, true)
-	if err != nil {
-		return err
-	}
-	token, err := st.CreateInvite(id)
-	if err != nil {
-		return err
-	}
-	fmt.Printf(`Setup complete. Data folder: %s
+const setupDone = `Setup complete. Data folder: %s
 
 1. Point the tunnel at the gateway. In cloudflared's config.yml:
 
@@ -179,181 +132,17 @@ func setup(dir, rawURL string, port int, bind, admin string) error {
    %s
 
 Anyone with the link can become administrator, so keep it private.
-`, dir, web.Ingress(authURL, port, nil), authURL.Hostname(), web.EnrollURL(authURL.String(), token))
-	return nil
-}
-
-func recoverAdmin(dir, name string) error {
-	st, err := openExisting(dir)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	authURL, err := st.Setting("auth_url")
-	if err != nil {
-		return err
-	}
-	u, err := st.UserByName(name)
-	var id int64
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		if id, err = st.CreateUser(name, true); err != nil {
-			return err
-		}
-	case err != nil:
-		return err
-	default:
-		id = u.ID
-		if err := st.UpdateUser(id, u.Name, true, false); err != nil {
-			return err
-		}
-	}
-	token, err := st.CreateInvite(id)
-	if err != nil {
-		return err
-	}
-	if err := st.Audit("administrator recovery", "command line", "", name); err != nil {
-		return err
-	}
-	fmt.Printf("Open this link within 24 hours to create a passkey for %s:\n\n   %s\n\nExisting passkeys still work. Remove lost ones in the administration pages.\n", name, web.EnrollURL(authURL, token))
-	return nil
-}
+`
 
 func serve(ctx context.Context, dir string, service bool, ready func()) error {
 	var out io.Writer = os.Stderr
 	if service {
-		f, err := newLogFile(filepath.Join(dir, "gateway.log"))
+		f, err := gateway.OpenLog(gateway.LogPath(dir))
 		if err != nil {
 			return err
 		}
 		defer f.Close()
 		out = f
 	}
-	log := slog.New(slog.NewTextHandler(out, nil))
-	err := serveLogged(ctx, dir, log, ready)
-	if err != nil {
-		log.Error("gateway stopped", "err", err)
-	}
-	return err
+	return gateway.Run(ctx, dir, version, out, func(*gateway.Running) { ready() })
 }
-
-func serveLogged(ctx context.Context, dir string, log *slog.Logger, ready func()) error {
-	st, err := openExisting(dir)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	settings := map[string]string{}
-	for _, k := range []string{"auth_url", "port", "bind"} {
-		if settings[k], err = st.Setting(k); err != nil {
-			return fmt.Errorf("setting %s: %w", k, err)
-		}
-	}
-	authURL, err := url.Parse(settings["auth_url"])
-	if err != nil {
-		return err
-	}
-	port, err := strconv.Atoi(settings["port"])
-	if err != nil {
-		return err
-	}
-	as, err := auth.New(st, authURL)
-	if err != nil {
-		return err
-	}
-	mgr := proxy.NewManager(st, as, authURL, settings["bind"], log)
-	handler, err := web.New(st, as, mgr, authURL, port, log)
-	if err != nil {
-		return err
-	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(settings["bind"], settings["port"]))
-	if err != nil {
-		return err
-	}
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
-	}
-	failed := make(chan error, 1)
-	go func() { failed <- srv.Serve(ln) }()
-	defer mgr.Close()
-	if err := mgr.Reconcile(); err != nil {
-		srv.Close()
-		return err
-	}
-	log.Info("gateway running", "version", version, "signin", authURL.String(), "port", port)
-	ready()
-
-	// Catches expiry, command-line changes and ports that have become free.
-	tick := time.NewTicker(15 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info("gateway stopping")
-			stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			srv.Shutdown(stop)
-			return nil
-		case err := <-failed:
-			return err
-		case <-tick.C:
-			as.Cleanup()
-			if err := st.Cleanup(); err != nil {
-				log.Error("cleanup failed", "err", err)
-			}
-			if err := mgr.Reconcile(); err != nil {
-				log.Error("ports not updated", "err", err)
-			}
-			mgr.Sweep()
-		}
-	}
-}
-
-// logFile keeps the current log and one older file of up to 10 MB each.
-type logFile struct {
-	path string
-	f    *os.File
-	size int64
-}
-
-const maxLog = 10 << 20
-
-func newLogFile(path string) (*logFile, error) {
-	l := &logFile{path: path}
-	return l, l.open()
-}
-
-func (l *logFile) open() error {
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return err
-	}
-	l.f, l.size = f, info.Size()
-	return nil
-}
-
-// Write is called by one goroutine at a time; slog holds a lock around it.
-func (l *logFile) Write(p []byte) (int, error) {
-	if l.size > maxLog {
-		l.f.Close()
-		os.Rename(l.path, l.path+".old")
-		if err := l.open(); err != nil {
-			return 0, err
-		}
-	}
-	n, err := l.f.Write(p)
-	l.size += int64(n)
-	return n, err
-}
-
-func (l *logFile) Close() error { return l.f.Close() }

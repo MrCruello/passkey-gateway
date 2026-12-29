@@ -40,3 +40,53 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./.github/service-test.ps1 ./passkey-gateway.exe
+
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the app supports, and the one it targets.
+        api: [28, 36]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NDK: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Install the Android build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;$NDK" > /dev/null
+      - name: Build the gateway library
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" ./android/build-gateway.sh
+      - name: Build the app
+        working-directory: android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest lintDebug
+      - name: Allow hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: ./android/emulator-test.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ matrix.api }}
+          path: |
+            android/shots
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore

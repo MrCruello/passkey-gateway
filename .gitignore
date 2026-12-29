@@ -7,3 +7,13 @@
 *.log
 node_modules/
 /e2e/shots/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/libs/
+/android/local.properties
+/android/.kotlin/
+*.jks
+*.keystore
+/android/result.txt
+/android/shots/
