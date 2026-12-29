@@ -71,12 +71,12 @@ class AppTest {
         tap("Add gateway")
         waitFor("other.example.com")
         shot("1-gateways")
-        rule.onAllNodesWithText("Remove")[1].performClick()
+        rule.onAllNodesWithText("Remove")[1].performScrollTo().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("other.example.com").fetchSemanticsNodes().isEmpty() }
         assertEquals(listOf("https://auth.example.com"), Settings(rule.activity).gateways)
 
         // Set up
-        tap("This device")
+        rule.onNodeWithText("This device").performClick()
         rule.onNodeWithText("Sign-in address", substring = true).performTextInput("auth.example.com")
         shot("2-setup")
         tap("Set up and start")
