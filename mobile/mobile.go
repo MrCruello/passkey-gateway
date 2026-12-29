@@ -50,6 +50,9 @@ func Setup(dir, authURL string, port int, admin string) (string, error) {
 	if admin = strings.TrimSpace(admin); admin == "" {
 		return "", errors.New("enter a name for the administrator")
 	}
+	if port < 1024 {
+		return "", errors.New("the port must be between 1024 and 65535; Android reserves the lower ones")
+	}
 	link, err := gateway.Setup(dir, authURL, port, "127.0.0.1", admin, func(d string) error { return os.MkdirAll(d, 0o700) })
 	if err != nil {
 		return "", err

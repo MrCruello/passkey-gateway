@@ -1,0 +1,103 @@
+package io.github.mrcruello.passkeygateway
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.github.mrcruello.passkeygateway.go.mobile.Mobile
+
+/** Keeps the gateway running while the app is closed. */
+class GatewayService : Service() {
+    private val thread = HandlerThread("gateway")
+    private lateinit var worker: Handler
+    private var shown = ""
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val channel = NotificationChannel(CHANNEL, "Gateway running", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        thread.start()
+        worker = Handler(thread.looper)
+        worker.post(check)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every start request has to be answered with a notification.
+        ServiceCompat.startForeground(this, NOTIFICATION, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        worker.post { shown = "" }
+        worker.removeCallbacks(check)
+        worker.post(check)
+        return START_STICKY
+    }
+
+    /** Starts the gateway, and tries again later if it could not start or has stopped. */
+    private val check = object : Runnable {
+        override fun run() {
+            val text = try {
+                Mobile.start(gatewayDir(this@GatewayService), BuildConfig.VERSION_NAME)
+                "Running"
+            } catch (e: Exception) {
+                "Not running: ${e.message}"
+            }
+            if (text != shown) {
+                shown = text
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(text))
+            }
+            worker.postDelayed(this, 15_000)
+        }
+    }
+
+    override fun onDestroy() {
+        worker.removeCallbacksAndMessages(null)
+        // On the same thread, so that it comes after a start in progress.
+        worker.post { Mobile.stop() }
+        thread.quitSafely()
+        super.onDestroy()
+    }
+
+    private fun notification(text: String): Notification = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_key)
+        .setContentTitle("Passkey Gateway")
+        .setContentText(text)
+        .setOngoing(true)
+        .setContentIntent(
+            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+        )
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .build()
+
+    companion object {
+        private const val CHANNEL = "gateway"
+        private const val NOTIFICATION = 1
+
+        fun start(context: Context) {
+            Settings(context).hosting = true
+            ContextCompat.startForegroundService(context, Intent(context, GatewayService::class.java))
+        }
+
+        fun stop(context: Context) {
+            Settings(context).hosting = false
+            context.stopService(Intent(context, GatewayService::class.java))
+        }
+    }
+}
+
+/** Starts the gateway again after a restart of the device or an update of the app. */
+class StartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (Settings(context).hosting) GatewayService.start(context)
+    }
+}

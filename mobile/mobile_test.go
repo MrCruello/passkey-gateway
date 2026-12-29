@@ -45,6 +45,9 @@ func TestLifecycle(t *testing.T) {
 	if _, err := Setup(dir, "not a url", p, "admin"); err == nil || IsSetUp(dir) {
 		t.Fatalf("bad address accepted: %v", err)
 	}
+	if _, err := Setup(dir, "auth.example.com", 80, "admin"); err == nil || IsSetUp(dir) {
+		t.Fatalf("reserved port accepted: %v", err)
+	}
 	link, err := Setup(dir, "auth.example.com", p, "admin")
 	if err != nil || !strings.HasPrefix(link, "https://auth.example.com/enroll#") {
 		t.Fatal(link, err)

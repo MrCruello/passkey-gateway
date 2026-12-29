@@ -17,6 +17,7 @@ android {
     defaultConfig {
         applicationId = "io.github.mrcruello.passkeygateway"
         minSdk = 28
+        // From 37, reaching applications on the local network needs a permission of its own.
         targetSdk = 36
         versionName = release?.value ?: "dev"
         versionCode = release?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
@@ -26,14 +27,14 @@ android {
         if (key != null) create("release") {
             storeFile = file(key)
             storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyAlias = "passkey-gateway"
             keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
         }
     }
     buildTypes {
         release {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Not minified, so that the emulator tests cover the same code.
+            isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
             ndk { abiFilters += "arm64-v8a" }
         }
@@ -47,7 +48,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     lint {
-        warningsAsErrors = false
         abortOnError = true
     }
 }
