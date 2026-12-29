@@ -35,6 +35,10 @@ class GatewayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Every start request has to be answered with a notification.
         ServiceCompat.startForeground(this, NOTIFICATION, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (!Settings(this).hosting) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         worker.post { shown = "" }
         worker.removeCallbacks(check)
         worker.post(check)
@@ -91,7 +95,8 @@ class GatewayService : Service() {
 
         fun stop(context: Context) {
             Settings(context).hosting = false
-            context.stopService(Intent(context, GatewayService::class.java))
+            // Not stopService: Android ends an app that stops a service before it has shown its notification.
+            context.startService(Intent(context, GatewayService::class.java))
         }
     }
 }
