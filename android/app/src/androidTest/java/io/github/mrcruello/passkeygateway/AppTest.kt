@@ -103,6 +103,8 @@ class AppTest {
         waitFor("https://auth.example.com/enroll#", substring = true)
         rule.waitUntil(10_000) { answers(7000) }
         shot("3-running")
+        rule.onNodeWithText("Running").performScrollTo()
+        shot("3-running-top")
 
         // The state survives a rotation, and so does the link
         rule.activityRule.scenario.recreate()
@@ -155,6 +157,7 @@ class AppTest {
         tap("Show log")
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("gateway running", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Hide log").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Version", substring = true).performScrollTo()
         shot("5-log")
     }
 }
