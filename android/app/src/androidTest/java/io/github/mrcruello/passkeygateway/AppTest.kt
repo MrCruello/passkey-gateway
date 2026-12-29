@@ -64,7 +64,8 @@ class AppTest {
     private fun answers(port: Int): Boolean = try {
         Socket("127.0.0.1", port).use {
             it.getOutputStream().write("GET /login HTTP/1.1\r\nHost: auth.example.com\r\nConnection: close\r\n\r\n".toByteArray())
-            it.getInputStream().bufferedReader().readLine().contains("200")
+            // No reply at all when the gateway stops at this moment.
+            it.getInputStream().bufferedReader().readLine().orEmpty().contains("200")
         }
     } catch (_: IOException) {
         false
