@@ -59,6 +59,7 @@ class MainModel(private val app: Application) : AndroidViewModel(app) {
     fun addGateway(address: String): Boolean = try {
         val url = Mobile.cleanURL(address)
         if (url !in gateways) saveGateways(gateways + url)
+        message = null
         true
     } catch (e: Exception) {
         message = sentence(e)
@@ -95,6 +96,7 @@ class MainModel(private val app: Application) : AndroidViewModel(app) {
     private fun work(block: suspend () -> Unit) {
         if (busy) return
         busy = true
+        message = null
         viewModelScope.launch {
             try {
                 block()

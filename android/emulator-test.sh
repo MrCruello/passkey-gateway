@@ -16,15 +16,19 @@ wait_for() { for _ in $(seq 60); do answers && return; sleep 2; done; return 1; 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-adb shell am instrument -w "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee result.txt
+rm -f result.txt
+# Separately, because both use the one gateway that a process can run.
+for class in GatewayTest AppTest; do
+  adb shell am instrument -w -e class "$app.$class" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee -a result.txt
+done
 adb exec-out run-as "$app" tar -c -C files shots 2>/dev/null | tar -x || echo "no screenshots"
-grep -q '^OK (' result.txt || fail "tests in the app"
+[ "$(grep -c '^OK (' result.txt)" = 2 ] || fail "tests in the app"
 
 # Opening the app again starts the gateway that the tests set up.
 adb forward tcp:17000 tcp:7000
 adb shell am start -W -n "$app/.MainActivity"
 wait_for || fail "the gateway does not start with the app"
-adb exec-out screencap -p > shots/5-reopened.png
+adb exec-out screencap -p > shots/6-reopened.png
 
 # Swiping the app away leaves it running.
 adb shell input keyevent KEYCODE_HOME
@@ -33,7 +37,7 @@ adb shell am stack remove "$task" || adb shell am task remove "$task" || true
 sleep 20
 answers || fail "the gateway stopped with the app"
 adb shell cmd statusbar expand-notifications; sleep 2
-adb exec-out screencap -p > shots/6-notification.png
+adb exec-out screencap -p > shots/7-notification.png
 adb shell cmd statusbar collapse
 
 # A reboot starts it again, with its data, without opening the app.

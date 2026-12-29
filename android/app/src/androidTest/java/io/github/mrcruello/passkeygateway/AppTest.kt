@@ -1,6 +1,7 @@
 package io.github.mrcruello.passkeygateway
 
 import android.graphics.Bitmap
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,15 +32,18 @@ class AppTest {
     private fun shell(command: String) =
         instrumentation.uiAutomation.executeShellCommand(command).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
 
-    private fun waitFor(text: String, substring: Boolean = false) =
+    private fun waitFor(text: String, substring: Boolean = false) = try {
         rule.waitUntil(20_000) { rule.onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: ComposeTimeoutException) {
+        shot("failed")
+        throw AssertionError("\"$text\" did not appear", e)
+    }
 
     private fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
 
     private fun shot(name: String) {
-        rule.waitForIdle()
         Thread.sleep(700)
-        val dir = File(rule.activity.filesDir, "shots").apply { mkdirs() }
+        val dir = File(instrumentation.targetContext.filesDir, "shots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use {
             instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
@@ -67,6 +72,8 @@ class AppTest {
         rule.onNodeWithText("Sign-in address", substring = true).performTextReplacement("Auth.Example.com")
         tap("Add gateway")
         waitFor("auth.example.com")
+        // A corrected mistake is no longer shown.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("must start with https", substring = true).fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithText("Sign-in address", substring = true).performTextInput("other.example.com")
         tap("Add gateway")
         waitFor("other.example.com")
@@ -101,8 +108,12 @@ class AppTest {
         // Recovery is refused without a screen lock, and needs it otherwise
         tap("Create recovery link")
         waitFor("Set a screen lock on this device first")
+        // Time only passes for the screen when told to; until then the message covers the button.
+        rule.mainClock.advanceTimeBy(6_000)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Set a screen lock", substring = true).fetchSemanticsNodes().isEmpty() }
         assertEquals(0, rule.onAllNodesWithText("/enroll#", substring = true).fetchSemanticsNodes().size)
         shell("locksettings set-pin 1357")
+        assertTrue(rule.activity.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure)
         try {
             tap("Create recovery link")
             Thread.sleep(4_000)
@@ -116,6 +127,7 @@ class AppTest {
             assertEquals(0, rule.onAllNodesWithText("/enroll#", substring = true).fetchSemanticsNodes().size)
             tap("Create recovery link")
             Thread.sleep(4_000)
+            shot("4-confirm")
             shell("input text 1357")
             shell("input keyevent KEYCODE_ENTER")
             waitFor("https://auth.example.com/enroll#", substring = true)
@@ -126,6 +138,6 @@ class AppTest {
         tap("Show log")
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("gateway running", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Hide log").performScrollTo().assertIsDisplayed()
-        shot("4-log")
+        shot("5-log")
     }
 }
