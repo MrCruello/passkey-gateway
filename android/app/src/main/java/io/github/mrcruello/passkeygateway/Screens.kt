@@ -179,13 +179,14 @@ private fun Host(model: MainModel, activity: MainActivity) {
             else -> "Stopped"
         },
     )
-    if (state.running) Hint(state.authUrl)
-    if (model.hosting && !state.running && state.problem.isNotEmpty()) {
-        Panel(bad = true) { Text("${state.problem}\n\nThe app tries again every 15 seconds.") }
-    }
+    // Directly below the title, so that nothing that comes and goes moves the button.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.hosting) OutlinedButton(model::stop) { Text("Stop") } else Button(activity::start) { Text("Start") }
         if (state.running) OutlinedButton({ activity.open(state.authUrl) }) { Text("Open sign-in and administration") }
+    }
+    if (state.running) Hint(state.authUrl)
+    if (model.hosting && !state.running && state.problem.isNotEmpty()) {
+        Panel(bad = true) { Text("${state.problem}\n\nThe app tries again every 15 seconds.") }
     }
 
     model.link?.let { link ->

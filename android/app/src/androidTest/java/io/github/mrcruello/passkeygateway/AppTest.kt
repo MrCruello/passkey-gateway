@@ -2,6 +2,7 @@ package io.github.mrcruello.passkeygateway
 
 import android.app.NotificationManager
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -57,6 +59,9 @@ class AppTest {
         rule.waitUntil(10_000) { !inFront() }
         Thread.sleep(3_000)
     }
+
+    /** Presses a button wherever it is, for taps so quick that the screen is still changing. */
+    private fun press(text: String) = rule.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
 
     private fun typeAddress(address: String) {
         rule.onNodeWithText("Sign-in address", substring = true).performTextReplacement(address)
@@ -140,8 +145,8 @@ class AppTest {
 
         // In quick succession, the last one counts
         repeat(5) {
-            tap("Stop")
-            tap("Start")
+            press("Stop")
+            press("Start")
         }
         tap("Stop")
         rule.waitUntil(10_000) { !answers(7000) }
@@ -149,16 +154,16 @@ class AppTest {
         assertFalse("started again after a stop", answers(7000))
         assertFalse("still in the background after a stop", inBackground())
         repeat(5) {
-            tap("Start")
-            tap("Stop")
+            press("Start")
+            press("Stop")
         }
         tap("Start")
         waitFor("Running")
         rule.waitUntil(10_000) { answers(7000) }
         val lost = (1..12).mapNotNull { round ->
             repeat(1 + round % 4) {
-                tap("Stop")
-                tap("Start")
+                press("Stop")
+                press("Start")
             }
             Thread.sleep(4_000) // until the screen has caught up and nothing moves under the next tap
             if (inBackground() && notified() && answers(7000)) return@mapNotNull null
