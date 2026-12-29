@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -118,11 +120,12 @@ private fun Panel(bad: Boolean = false, content: @Composable ColumnScope.() -> U
 ) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), content = content) }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType = KeyboardType.Text) = OutlinedTextField(
+private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) = OutlinedTextField(
     value, onChange, Modifier.fillMaxWidth(),
     label = { Text(label) },
     singleLine = true,
-    keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type),
+    keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
 )
 
 @Composable
@@ -135,6 +138,9 @@ private fun Code(text: String) = OutlinedCard(Modifier.fillMaxWidth()) {
 @Composable
 private fun Gateways(model: MainModel, activity: MainActivity) {
     var address by rememberSaveable { mutableStateOf("") }
+    fun add() {
+        if (address.isNotBlank() && model.addGateway(address)) address = ""
+    }
     Title("Your gateways")
     if (model.gateways.isEmpty()) Hint("Add the sign-in address of a gateway you use. It opens in your browser, where your passkeys are.")
     for (url in model.gateways) {
@@ -150,8 +156,8 @@ private fun Gateways(model: MainModel, activity: MainActivity) {
         }
     }
     Section("Add a gateway")
-    Field(address, { address = it }, "Sign-in address, e.g. auth.example.com", KeyboardType.Uri)
-    Button({ if (model.addGateway(address)) address = "" }, enabled = address.isNotBlank()) { Text("Add gateway") }
+    Field(address, { address = it }, "Sign-in address, e.g. auth.example.com", KeyboardType.Uri, ::add)
+    Button(::add, enabled = address.isNotBlank()) { Text("Add gateway") }
 }
 
 @Composable

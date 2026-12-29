@@ -10,9 +10,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -65,7 +68,11 @@ class AppTest {
 
     private fun typeAddress(address: String) {
         rule.onNodeWithText("Sign-in address", substring = true).performTextReplacement(address)
-        Thread.sleep(1_500) // the keyboard slides in and moves everything
+        // The keyboard slides in and moves everything. The first time, it takes a while to come.
+        rule.waitUntil(30_000) {
+            ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        Thread.sleep(1_000)
     }
 
     /** Counts entries by their button, because the address being typed looks like an entry itself. */
@@ -110,7 +117,7 @@ class AppTest {
         // A corrected mistake is no longer shown.
         rule.waitUntil(5_000) { rule.onAllNodesWithText("must start with https", substring = true).fetchSemanticsNodes().isEmpty() }
         typeAddress("other.example.com")
-        tap("Add gateway")
+        rule.onNodeWithText("Sign-in address", substring = true).performImeAction()
         waitForGateways(2)
         waitFor("other.example.com")
         shot("1-gateways")
