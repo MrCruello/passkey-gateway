@@ -7,7 +7,7 @@ app=io.github.mrcruello.passkeygateway
 
 fail() {
   echo "FAILED: $1"
-  adb logcat -d | grep -E "AndroidRuntime|DEBUG  |GoLog|ActivityManager.*$app|ForegroundService|TestRunner" | tail -150
+  adb logcat -d | grep -E "AndroidRuntime|DEBUG  |GoLog|ActivityManager.*$app|ForegroundService|TestRunner|NotificationService|Shedding" | tail -200
   exit 1
 }
 answers() { [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: auth.example.com' http://127.0.0.1:17000/login)" = 200 ]; }
@@ -36,7 +36,7 @@ wait_for || fail "the gateway does not start with the app"
 sleep 5
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb shell cat /sdcard/ui.xml | grep -q 'text="Running"' || fail "the app does not show that the gateway runs"
-adb exec-out screencap -p > shots/6-reopened.png
+adb exec-out screencap -p > shots/7-reopened.png
 
 # Swiping the app away leaves it running.
 adb shell input keyevent KEYCODE_HOME
@@ -48,7 +48,7 @@ if adb shell dumpsys activity activities | grep -E "Hist .*$app/"; then fail "th
 echo "OK: the app is closed"
 answers || fail "the gateway stopped with the app"
 adb shell cmd statusbar expand-notifications; sleep 2
-adb exec-out screencap -p > shots/7-notification.png
+adb exec-out screencap -p > shots/8-notification.png
 adb shell cmd statusbar collapse
 
 # A reboot starts it again, with its data, without opening the app.

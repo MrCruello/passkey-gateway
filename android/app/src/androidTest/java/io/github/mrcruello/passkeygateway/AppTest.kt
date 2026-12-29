@@ -1,5 +1,6 @@
 package io.github.mrcruello.passkeygateway
 
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,6 +43,13 @@ class AppTest {
     }
 
     private fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+
+    /** Whether Android knows the gateway as a foreground service, and so leaves it running. */
+    private fun inBackground() =
+        shell("dumpsys activity services ${instrumentation.targetContext.packageName}").contains("isForeground=true")
+
+    private fun notified() =
+        instrumentation.targetContext.getSystemService(NotificationManager::class.java).activeNotifications.isNotEmpty()
 
     private fun inFront() = rule.activityRule.scenario.state == Lifecycle.State.RESUMED
 
@@ -129,6 +137,7 @@ class AppTest {
         rule.waitUntil(10_000) { !answers(7000) }
         Thread.sleep(17_000) // longer than the service waits before it tries again
         assertFalse("started again after a stop", answers(7000))
+        assertFalse("still in the background after a stop", inBackground())
         repeat(5) {
             tap("Start")
             tap("Stop")
@@ -136,6 +145,10 @@ class AppTest {
         tap("Start")
         waitFor("Running")
         rule.waitUntil(10_000) { answers(7000) }
+        Thread.sleep(5_000) // until the screen has caught up and nothing moves under the next tap
+        shot("4-after-quick-taps")
+        assertTrue("runs without its service", inBackground())
+        assertTrue("runs without its notification", notified())
 
         // Recovery is refused without a screen lock, and needs it otherwise
         tap("Create recovery link")
@@ -164,7 +177,7 @@ class AppTest {
             Thread.sleep(2_000)
             assertFalse("a wrong PIN was accepted", inFront())
             repeat(6) { shell("input keyevent KEYCODE_DEL") }
-            shot("4-confirm")
+            shot("5-confirm")
             shell("input text 1357")
             shell("input keyevent KEYCODE_ENTER")
             waitFor("https://auth.example.com/enroll#", substring = true)
@@ -176,6 +189,6 @@ class AppTest {
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("gateway running", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Hide log").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Version", substring = true).performScrollTo()
-        shot("5-log")
+        shot("6-log")
     }
 }
