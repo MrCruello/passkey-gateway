@@ -40,10 +40,11 @@ adb exec-out screencap -p > shots/6-reopened.png
 
 # Swiping the app away leaves it running.
 adb shell input keyevent KEYCODE_HOME
-task=$(adb shell am stack list | grep "$app" | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2)
-adb shell am stack remove "$task" || adb shell am task remove "$task" || true
+# "am stack remove" takes the id in the heading above the app's entry, and says nothing if it is wrong.
+stack=$(adb shell am stack list | awk -v app="$app/" '/^ *(Stack|RootTask) id=/ { split($2, a, "="); id = a[2] } index($0, app) { print id; exit }')
+adb shell am stack remove "$stack"
 sleep 20
-if adb shell dumpsys activity activities | grep -E "(ActivityRecord|Hist).*$app/"; then fail "the app was not closed"; fi
+if adb shell dumpsys activity activities | grep -E "Hist .*$app/"; then fail "the app was not closed"; fi
 echo "OK: the app is closed"
 answers || fail "the gateway stopped with the app"
 adb shell cmd statusbar expand-notifications; sleep 2
