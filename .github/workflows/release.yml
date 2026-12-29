@@ -30,3 +30,51 @@ jobs:
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
           gh release upload "$GITHUB_REF_NAME" --clobber passkey-gateway.exe passkey-gateway.exe.sha256
+
+  android:
+    # Without a signing key, releases contain only the Windows program.
+    runs-on: ubuntu-latest
+    needs: release
+    timeout-minutes: 30
+    env:
+      NDK: 30.0.16248370
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - id: key
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this release has no Android app"
+            exit 0
+          fi
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "present=true" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.present
+        uses: actions/checkout@v7
+      - if: steps.key.outputs.present
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - if: steps.key.outputs.present
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.key.outputs.present
+        name: Build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;$NDK" > /dev/null
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" ./android/build-gateway.sh android/arm64
+          cd android
+          ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon -Pversion="$GITHUB_REF_NAME" assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../passkey-gateway.apk
+          cd ..
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs passkey-gateway.apk
+          sha256sum passkey-gateway.apk > passkey-gateway.apk.sha256
+      - if: steps.key.outputs.present
+        name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" --clobber passkey-gateway.apk passkey-gateway.apk.sha256
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
