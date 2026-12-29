@@ -33,9 +33,14 @@ adb exec-out run-as "$app" tar -c -C files shots 2>/dev/null | tar -x || echo "n
 adb forward tcp:17000 tcp:7000
 adb shell am start -W -n "$app/.MainActivity"
 wait_for || fail "the gateway does not start with the app"
-sleep 5
-adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-adb shell cat /sdcard/ui.xml | grep -q 'text="Running"' || fail "the app does not show that the gateway runs"
+shows() { # uiautomator itself fails now and then
+  for _ in $(seq 10); do
+    sleep 2
+    adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; cat /sdcard/ui.xml 2> /dev/null" | grep -q "text=\"$1\"" && return
+  done
+  return 1
+}
+shows Running || fail "the app does not show that the gateway runs"
 adb exec-out screencap -p > shots/7-reopened.png
 
 # Swiping the app away leaves it running.

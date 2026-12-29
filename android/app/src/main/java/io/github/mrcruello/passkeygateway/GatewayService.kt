@@ -19,7 +19,9 @@ import io.github.mrcruello.passkeygateway.go.mobile.Mobile
 
 /** Keeps the gateway running while the app is closed. */
 class GatewayService : Service() {
+    // Both are used on the worker only.
     private var shown = ""
+    private var justStarted = false
 
     @Volatile
     private var destroyed = false
@@ -39,7 +41,10 @@ class GatewayService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        worker.post { shown = "" }
+        worker.post {
+            shown = ""
+            justStarted = true
+        }
         worker.removeCallbacks(check)
         worker.post(check)
         return START_STICKY
@@ -55,11 +60,17 @@ class GatewayService : Service() {
             } catch (e: Exception) {
                 "Not running: ${e.message}"
             }
+            val notifications = getSystemService(NotificationManager::class.java)
             if (text != shown) {
                 shown = text
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(text))
+                notifications.notify(NOTIFICATION, notification(text))
+            } else if (justStarted) {
+                // Android may remove it together with that of a service stopped just before. Looks
+                // only once, because the user may swipe it away later.
+                justStarted = false
+                if (notifications.activeNotifications.isEmpty()) notifications.notify(NOTIFICATION, notification(text))
             }
-            worker.postDelayed(this, 15_000)
+            worker.postDelayed(this, if (justStarted) 2_000 else 15_000)
         }
     }
 
