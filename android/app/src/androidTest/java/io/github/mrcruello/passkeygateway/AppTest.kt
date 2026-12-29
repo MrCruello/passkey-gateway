@@ -119,6 +119,23 @@ class AppTest {
         waitFor("Running")
         rule.waitUntil(10_000) { answers(7000) }
 
+        // In quick succession, the last one counts
+        repeat(5) {
+            tap("Stop")
+            tap("Start")
+        }
+        tap("Stop")
+        rule.waitUntil(10_000) { !answers(7000) }
+        Thread.sleep(17_000) // longer than the service waits before it tries again
+        assertFalse("started again after a stop", answers(7000))
+        repeat(5) {
+            tap("Start")
+            tap("Stop")
+        }
+        tap("Start")
+        waitFor("Running")
+        rule.waitUntil(10_000) { answers(7000) }
+
         // Recovery is refused without a screen lock, and needs it otherwise
         tap("Create recovery link")
         waitFor("Set a screen lock on this device first")

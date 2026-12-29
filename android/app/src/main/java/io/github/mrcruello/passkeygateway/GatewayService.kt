@@ -19,9 +19,10 @@ import io.github.mrcruello.passkeygateway.go.mobile.Mobile
 
 /** Keeps the gateway running while the app is closed. */
 class GatewayService : Service() {
-    private val thread = HandlerThread("gateway")
-    private lateinit var worker: Handler
     private var shown = ""
+
+    @Volatile
+    private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -29,9 +30,6 @@ class GatewayService : Service() {
         super.onCreate()
         val channel = NotificationChannel(CHANNEL, "Gateway running", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        thread.start()
-        worker = Handler(thread.looper)
-        worker.post(check)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -46,6 +44,7 @@ class GatewayService : Service() {
     /** Starts the gateway, and tries again later if it could not start or has stopped. */
     private val check = object : Runnable {
         override fun run() {
+            if (destroyed) return
             val text = try {
                 Mobile.start(gatewayDir(this@GatewayService), BuildConfig.VERSION_NAME)
                 "Running"
@@ -61,10 +60,9 @@ class GatewayService : Service() {
     }
 
     override fun onDestroy() {
-        worker.removeCallbacksAndMessages(null)
-        // On the same thread, so that it comes after a start in progress.
+        destroyed = true
+        worker.removeCallbacks(check)
         worker.post { Mobile.stop() }
-        thread.quitSafely()
         super.onDestroy()
     }
 
@@ -82,6 +80,9 @@ class GatewayService : Service() {
     companion object {
         private const val CHANNEL = "gateway"
         private const val NOTIFICATION = 1
+
+        /** Shared by successive services, so that a stop never overtakes the start that follows it. */
+        private val worker = Handler(HandlerThread("gateway").apply { start() }.looper)
 
         fun start(context: Context) {
             Settings(context).hosting = true
