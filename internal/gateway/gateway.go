@@ -36,7 +36,7 @@ func Exists(dir string) bool {
 
 func openExisting(dir string) (*store.Store, error) {
 	if _, err := os.Stat(dbPath(dir)); err != nil {
-		return nil, fmt.Errorf("no gateway data in %s (%w); run setup first", dir, err)
+		return nil, fmt.Errorf("no gateway data in %s (%w); run setup first, or pass -data", dir, err)
 	}
 	return store.Open(dbPath(dir))
 }
@@ -47,6 +47,8 @@ type Link struct {
 	Host    string // sign-in hostname
 	Ingress string // cloudflared rules
 }
+
+// Messages name command-line options, because the Android app cannot cause them.
 
 // Setup creates a gateway in dir. secure must create the folder and keep other
 // users out of it.
@@ -59,13 +61,13 @@ func Setup(dir, rawURL string, port int, bind, admin string, secure func(string)
 		return nil, errors.New("the port must be between 1 and 65535")
 	}
 	if _, err := netip.ParseAddr(bind); err != nil {
-		return nil, errors.New("the address to listen on must be an IP address")
+		return nil, errors.New("-bind must be an IP address")
 	}
 	if Exists(dir) {
-		return nil, fmt.Errorf("%s already holds a gateway; use administrator recovery for a new enrollment link", dir)
+		return nil, fmt.Errorf("%s already holds a gateway; use recover-admin for a new enrollment link", dir)
 	}
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
-		return nil, fmt.Errorf("%s is not empty; remove its contents or choose another folder", dir)
+		return nil, fmt.Errorf("%s is not empty; remove its contents or pass another folder with -data", dir)
 	}
 	if err := secure(dir); err != nil {
 		return nil, fmt.Errorf("prepare %s: %w", dir, err)
