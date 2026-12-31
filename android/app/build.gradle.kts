@@ -5,7 +5,6 @@ plugins {
 
 // Release builds pass -Pversion=v1.2.3; others are marked as development builds.
 val release = Regex("""v(\d+)\.(\d+)\.(\d+)""").matchEntire(project.version.toString())
-val key: String? = System.getenv("ANDROID_KEYSTORE")
 
 android {
     namespace = "io.github.mrcruello.passkeygateway"
@@ -23,19 +22,10 @@ android {
         versionCode = release?.destructured?.let { (a, b, c) -> a.toInt() * 1_000_000 + b.toInt() * 1_000 + c.toInt() } ?: 1
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    signingConfigs {
-        if (key != null) create("release") {
-            storeFile = file(key)
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = "passkey-gateway"
-            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-        }
-    }
     buildTypes {
         release {
             // Not minified, so that the emulator tests cover the same code.
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release")
             ndk { abiFilters += "arm64-v8a" }
         }
     }
