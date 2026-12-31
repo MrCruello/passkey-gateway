@@ -63,14 +63,27 @@ func Setup(dir, rawURL string, port int, bind, admin string, secure func(string)
 	if _, err := netip.ParseAddr(bind); err != nil {
 		return nil, errors.New("-bind must be an IP address")
 	}
+	if admin, err = store.CleanName(admin); err != nil {
+		return nil, fmt.Errorf("administrator: %w", err)
+	}
 	if Exists(dir) {
 		return nil, fmt.Errorf("%s already holds a gateway; use recover-admin for a new enrollment link", dir)
 	}
-	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
-		return nil, fmt.Errorf("%s is not empty; remove its contents or pass another folder with -data", dir)
+	empty := func() error {
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+			return fmt.Errorf("%s is not empty; remove its contents or pass another folder with -data", dir)
+		}
+		return nil
+	}
+	if err := empty(); err != nil {
+		return nil, err
 	}
 	if err := secure(dir); err != nil {
 		return nil, fmt.Errorf("prepare %s: %w", dir, err)
+	}
+	// Again, now that nobody else can add anything.
+	if err := empty(); err != nil {
+		return nil, err
 	}
 	token, err := create(dbPath(dir), map[string]string{"auth_url": authURL.String(), "port": strconv.Itoa(port), "bind": bind}, admin)
 	if err != nil {
@@ -121,6 +134,9 @@ func RecoverAdmin(dir, name, from string) (string, error) {
 	var id int64
 	switch {
 	case errors.Is(err, store.ErrNotFound):
+		if name, err = store.CleanName(name); err != nil {
+			return "", fmt.Errorf("administrator: %w", err)
+		}
 		if id, err = st.CreateUser(name, true); err != nil {
 			return "", err
 		}

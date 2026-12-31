@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 )
@@ -28,6 +29,18 @@ const (
 	InviteTTL   = 24 * time.Hour
 	auditKeep   = 90 * 24 * time.Hour
 )
+
+// Audit events that visitors can cause as often as they like. Only the newest
+// maxFrequent of them are kept, so that they cannot fill the disk.
+const (
+	EventLoginFailed   = "sign-in failed"
+	EventConfirmFailed = "confirmation failed"
+	EventAppOpened     = "opened app"
+	EventAccessDenied  = "access denied"
+)
+
+// maxFrequent is replaceable so tests need fewer entries.
+var maxFrequent = 50000
 
 // migrations are applied in order; PRAGMA user_version records how many ran.
 var migrations = []string{`
@@ -233,6 +246,15 @@ func (u *User) WebAuthnCredentials() []webauthn.Credential {
 	return out
 }
 
+// CleanName checks a name that people will see.
+func CleanName(raw string) (string, error) {
+	n := strings.TrimSpace(raw)
+	if n == "" || len([]rune(n)) > 64 || strings.ContainsFunc(n, func(c rune) bool { return !unicode.IsPrint(c) }) {
+		return "", errors.New("enter a name of up to 64 characters")
+	}
+	return n, nil
+}
+
 func (s *Store) CreateUser(name string, admin bool) (int64, error) {
 	handle := make([]byte, 64)
 	rand.Read(handle)
@@ -336,19 +358,31 @@ func (s *Store) guarded(fn func(*sql.Tx) error) error {
 // UpdateUser changes name, role and state. Disabling ends every session and
 // cancels any pending enrollment link.
 func (s *Store) UpdateUser(id int64, name string, admin, disabled bool) error {
+	return s.guarded(func(tx *sql.Tx) error { return updateUser(tx, id, name, admin, disabled) })
+}
+
+// SaveUser is UpdateUser that also replaces which apps the user may open.
+func (s *Store) SaveUser(id int64, name string, admin, disabled bool, appIDs []int64) error {
 	return s.guarded(func(tx *sql.Tx) error {
-		if err := one(tx.Exec("UPDATE users SET name=?,admin=?,disabled=? WHERE id=?", name, admin, disabled, id)); err != nil {
+		if err := updateUser(tx, id, name, admin, disabled); err != nil {
 			return err
 		}
-		if !disabled {
-			return nil
-		}
-		if _, err := tx.Exec("DELETE FROM sessions WHERE user_id=?", id); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM invites WHERE user_id=?", id)
-		return err
+		return setAccess(tx, "user_id", "app_id", "apps", id, appIDs)
 	})
+}
+
+func updateUser(tx *sql.Tx, id int64, name string, admin, disabled bool) error {
+	if err := one(tx.Exec("UPDATE users SET name=?,admin=?,disabled=? WHERE id=?", name, admin, disabled, id)); err != nil {
+		return err
+	}
+	if !disabled {
+		return nil
+	}
+	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id=?", id); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM invites WHERE user_id=?", id)
+	return err
 }
 
 func (s *Store) DeleteUser(id int64) error {
@@ -490,7 +524,7 @@ func (s *Store) SaveApp(a *App, userIDs []int64) error {
 			a.Name, a.PublicURL, a.Port, a.Upstream, a.Enabled, a.PassHost, a.InsecureTLS, id)); err != nil {
 			return err
 		}
-		if err := setAccess(tx, "app_id", "user_id", id, userIDs); err != nil {
+		if err := setAccess(tx, "app_id", "user_id", "users", id, userIDs); err != nil {
 			return err
 		}
 		a.ID = id
@@ -504,20 +538,18 @@ func (s *Store) DeleteApp(id int64) error {
 
 // --- access ---
 
-func setAccess(tx *sql.Tx, ownCol, otherCol string, own int64, others []int64) error {
+// setAccess skips others that no longer exist: a form may have been open while
+// one of them was deleted.
+func setAccess(tx *sql.Tx, ownCol, otherCol, otherTable string, own int64, others []int64) error {
 	if _, err := tx.Exec("DELETE FROM access WHERE "+ownCol+"=?", own); err != nil {
 		return err
 	}
 	for _, o := range others {
-		if _, err := tx.Exec("INSERT OR IGNORE INTO access("+ownCol+","+otherCol+") VALUES(?,?)", own, o); err != nil {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO access("+ownCol+","+otherCol+") SELECT ?,id FROM "+otherTable+" WHERE id=?", own, o); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (s *Store) SetUserAccess(userID int64, appIDs []int64) error {
-	return s.tx(func(tx *sql.Tx) error { return setAccess(tx, "user_id", "app_id", userID, appIDs) })
 }
 
 func (s *Store) idSet(q string, arg int64) (map[int64]bool, error) {
@@ -707,7 +739,12 @@ func (s *Store) Cleanup() error {
 		if _, err := tx.Exec("DELETE FROM invites WHERE expires<=?", now.Unix()); err != nil {
 			return err
 		}
-		_, err := tx.Exec("DELETE FROM audit WHERE at<?", now.Add(-auditKeep).Unix())
+		if _, err := tx.Exec("DELETE FROM audit WHERE at<?", now.Add(-auditKeep).Unix()); err != nil {
+			return err
+		}
+		const frequent = "event IN (?1,?2,?3,?4)"
+		_, err := tx.Exec("DELETE FROM audit WHERE "+frequent+" AND id<=(SELECT id FROM audit WHERE "+frequent+" ORDER BY id DESC LIMIT 1 OFFSET ?5)",
+			EventLoginFailed, EventConfirmFailed, EventAppOpened, EventAccessDenied, maxFrequent)
 		return err
 	})
 }

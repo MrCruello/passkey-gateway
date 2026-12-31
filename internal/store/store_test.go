@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -18,5 +19,37 @@ func TestDriverOptions(t *testing.T) {
 		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, want %q (%v)", pragma, got, want, err)
 		}
+	}
+}
+
+func TestFrequentAuditEntriesAreCapped(t *testing.T) {
+	defer func(n int) { maxFrequent = n }(maxFrequent)
+	maxFrequent = 3
+	s, err := Open(filepath.Join(t.TempDir(), "gateway.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, event := range []string{"added user", EventLoginFailed, EventAppOpened, "changed app", EventAccessDenied, EventConfirmFailed, EventLoginFailed} {
+		if err := s.Audit(event, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // the second time there is nothing left to remove
+		if err := s.Cleanup(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := s.AuditLog(0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range log {
+		got = append(got, e.Event)
+	}
+	want := []string{EventLoginFailed, EventConfirmFailed, EventAccessDenied, "changed app", "added user"}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
 	}
 }

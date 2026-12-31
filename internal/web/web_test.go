@@ -389,7 +389,7 @@ func TestAppDown(t *testing.T) {
 
 func TestRevocation(t *testing.T) {
 	for name, revoke := range map[string]func(*env, string) error{
-		"access removed":  func(e *env, _ string) error { return e.st.SetUserAccess(e.user, nil) },
+		"access removed":  func(e *env, _ string) error { return e.st.SaveUser(e.user, "bob", false, false, nil) },
 		"user disabled":   func(e *env, _ string) error { return e.st.UpdateUser(e.user, "bob", false, true) },
 		"user deleted":    func(e *env, _ string) error { return e.st.DeleteUser(e.user) },
 		"passkey removed": func(e *env, _ string) error { return e.st.DeletePasskey(e.user, 2, 0) },
@@ -409,7 +409,7 @@ func TestRevocation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			if err := e.st.SetUserAccess(e.user, []int64{e.app.ID}); err != nil {
+			if err := e.st.SaveUser(e.user, "bob", false, false, []int64{e.app.ID}); err != nil {
 				t.Fatal(err)
 			}
 			s := e.login(e.user)

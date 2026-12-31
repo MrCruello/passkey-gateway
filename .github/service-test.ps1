@@ -16,6 +16,34 @@ function Status($hostname) {
   curl.exe -s -o NUL -w '%{http_code}' -H "Host: $hostname" http://127.0.0.1:7000/login
 }
 
+function SetupRefuses($why) {
+  $PSNativeCommandUseErrorActionPreference = $false
+  $out = (& $Exe setup -auth-url https://auth.example.com 2>&1) -join "`n"
+  Check "setup refuses: $why (it said: $out)" ($LASTEXITCODE -ne 0 -and $out -match $why)
+}
+
+# Any user can create folders in ProgramData before setup runs.
+$planted = "$env:TEMP\planted"
+New-Item -ItemType Directory $planted | Out-Null
+$before = (Get-Acl $planted).Sddl
+New-Item -ItemType Junction -Path $data -Target $planted | Out-Null
+SetupRefuses 'link to another folder'
+Check 'the folder behind the link is unchanged' (-not (Get-ChildItem $planted) -and (Get-Acl $planted).Sddl -eq $before)
+(Get-Item $data).Delete()
+
+New-Item -ItemType Directory $data | Out-Null
+icacls.exe $data /setowner 'NT AUTHORITY\LOCAL SERVICE' | Out-Null
+SetupRefuses 'belongs to another user'
+Check 'nothing was written to it' (-not (Get-ChildItem $data))
+Remove-Item $data
+
+# An empty folder of one's own is fine.
+$own = "$env:ProgramData\PasskeyGatewayOwn"
+New-Item -ItemType Directory $own | Out-Null
+& $Exe setup -data $own -auth-url https://auth.example.com | Out-Null
+$who = (Get-Acl "$own\gateway.db").Access | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique
+Check 'an existing folder gets the same protection' (($who -join ',') -match '^BUILTIN\\Administrators,NT AUTHORITY\\SYSTEM,(NT SERVICE\\PasskeyGateway|S-1-5-80-[\d-]+)$')
+
 $out = (& $Exe setup -auth-url https://auth.example.com) -join "`n"
 Check 'setup prints an enrollment link' ($out -match 'https://auth\.example\.com/enroll#[\w-]{43}')
 

@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/MrCruello/passkey-gateway/internal/auth"
 	"github.com/MrCruello/passkey-gateway/internal/proxy"
@@ -288,16 +287,8 @@ func pathID(r *http.Request, name string) int64 {
 	return id // 0 matches no row
 }
 
-func cleanName(raw string) (string, error) {
-	n := strings.TrimSpace(raw)
-	if n == "" || len([]rune(n)) > 64 || strings.ContainsFunc(n, func(c rune) bool { return !unicode.IsPrint(c) }) {
-		return "", errors.New("enter a name of up to 64 characters")
-	}
-	return n, nil
-}
-
 func cleanLabel(raw, agent string) string {
-	if n, err := cleanName(raw); err == nil {
+	if n, err := store.CleanName(raw); err == nil {
 		return n
 	}
 	return device(agent)
@@ -353,10 +344,6 @@ func (s *Server) api(h userHandler) http.HandlerFunc {
 
 func (s *Server) begun(w http.ResponseWriter, opts any, id string, err error) {
 	if err != nil {
-		if errors.Is(err, auth.ErrBusy) {
-			refuse(w, http.StatusServiceUnavailable, sentence(err))
-			return
-		}
 		s.log.Error("passkey request failed", "err", err)
 		refuse(w, http.StatusInternalServerError, "Something went wrong. Try again.")
 		return
@@ -380,17 +367,17 @@ func (s *Server) loginBegin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 	u, err := s.auth.FinishLogin(ceremonyID(w, r), r)
+	if errors.Is(err, auth.ErrExpired) { // not logged: anyone can cause it at no cost
+		refuse(w, http.StatusBadRequest, sentence(err))
+		return
+	}
 	if err != nil {
 		name := ""
 		if u != nil {
 			name = u.Name
 		}
 		s.log.Warn("sign-in failed", "ip", auth.ClientIP(r), "err", err)
-		s.audit(r, "sign-in failed", name, err.Error())
-		if errors.Is(err, auth.ErrExpired) {
-			refuse(w, http.StatusBadRequest, sentence(err))
-			return
-		}
+		s.audit(r, store.EventLoginFailed, name, err.Error())
 		refuse(w, http.StatusForbidden, "That passkey was not accepted. If it was removed, ask an administrator for a new enrollment link.")
 		return
 	}
@@ -452,7 +439,7 @@ func (s *Server) reauthBegin(w http.ResponseWriter, r *http.Request, me *store.S
 
 func (s *Server) reauthFinish(w http.ResponseWriter, r *http.Request, me *store.Session) {
 	if err := s.auth.FinishReauth(ceremonyID(w, r), me, r); err != nil {
-		s.audit(r, "confirmation failed", me.UserName, err.Error())
+		s.audit(r, store.EventConfirmFailed, me.UserName, err.Error())
 		refuse(w, http.StatusForbidden, "That passkey was not accepted. Use one that belongs to "+me.UserName+".")
 		return
 	}
@@ -544,16 +531,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowed[app.ID] {
-		s.audit(r, "access denied", me.UserName, app.Name)
+		s.audit(r, store.EventAccessDenied, me.UserName, app.Name)
 		s.message(w, r, http.StatusForbidden, me, "You don't have access to "+app.Name, "You are signed in as "+me.UserName+". Ask an administrator to give you access.")
 		return
 	}
-	code, err := s.auth.IssueCode(auth.Grant{SessionID: me.ID, AppID: app.ID, State: state})
-	if err != nil {
-		s.fail(w, r, me, err)
-		return
-	}
-	s.audit(r, "opened app", me.UserName, app.Name)
+	code := s.auth.IssueCode(auth.Grant{SessionID: me.ID, AppID: app.ID, State: state})
+	s.audit(r, store.EventAppOpened, me.UserName, app.Name)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, proxy.CallbackURL(app, code, state), http.StatusSeeOther)
 }
@@ -765,7 +748,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, me *store.Ses
 
 func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, me *store.Session) {
 	raw := r.PostFormValue("name")
-	name, err := cleanName(raw)
+	name, err := store.CleanName(raw)
 	if err != nil {
 		s.usersPage(w, r, me, http.StatusUnprocessableEntity, raw, sentence(err))
 		return
@@ -861,17 +844,14 @@ func (s *Server) userSave(w http.ResponseWriter, r *http.Request, me *store.Sess
 		s.message(w, r, http.StatusBadRequest, me, "Invalid request", "The form could not be read.")
 		return
 	}
-	name, err := cleanName(r.PostForm.Get("name"))
+	name, err := store.CleanName(r.PostForm.Get("name"))
 	if err != nil {
 		s.userPage(w, r, me, http.StatusUnprocessableEntity, u, sentence(err))
 		return
 	}
 	admin, disabled := r.PostForm.Has("admin"), !r.PostForm.Has("enabled")
-	err = s.st.UpdateUser(u.ID, name, admin, disabled)
-	if err == nil {
-		ids, _ := formIDs(r, "app")
-		err = s.st.SetUserAccess(u.ID, ids)
-	}
+	ids, _ := formIDs(r, "app")
+	err = s.st.SaveUser(u.ID, name, admin, disabled, ids)
 	switch {
 	case errors.Is(err, store.ErrLastAdmin):
 		s.userPage(w, r, me, http.StatusConflict, u, lastAdmin)

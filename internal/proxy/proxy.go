@@ -492,10 +492,15 @@ func (l *listener) callback(w http.ResponseWriter, r *http.Request) {
 
 // --- forwarding ---
 
-// reserved lists headers only the gateway may set. Names are compared with "_"
-// read as "-", because some app servers treat both alike.
+// reserved lists headers only the gateway may set. Every character other than a
+// letter or digit counts as "-", because some app servers treat them alike.
 func reserved(name string) bool {
-	n := strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	n := strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+			return c
+		}
+		return '-'
+	}, strings.ToLower(name))
 	return strings.HasPrefix(n, "x-gateway-") || strings.HasPrefix(n, "x-forwarded-") || n == "forwarded" || n == "x-real-ip"
 }
 
@@ -511,6 +516,13 @@ func (l *listener) rewrite(pr *httputil.ProxyRequest, target *url.URL) {
 			delete(h, name)
 		}
 	}
+	// After any other upgrade the visitor would talk to the app directly, and
+	// could send headers of their own.
+	if !strings.EqualFold(h.Get("Upgrade"), "websocket") {
+		h.Del("Upgrade")
+		h.Del("Connection")
+	}
+	h.Del("Http2-Settings")
 	stripCookies(h)
 	ip := auth.ClientIP(pr.In)
 	h.Set("X-Forwarded-For", ip)
@@ -542,6 +554,7 @@ func stripCookies(h http.Header) {
 }
 
 func ownCookie(s string) bool {
+	s = strings.TrimLeft(s, " \t=") // a cookie without a name looks the same when it comes back
 	return len(s) >= len(cookiePrefix) && strings.EqualFold(s[:len(cookiePrefix)], cookiePrefix)
 }
 

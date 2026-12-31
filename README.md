@@ -105,6 +105,9 @@ differences:
 - Gateway ports must be 1024 or higher.
 - Every app on the device can reach the gateway's ports. It still has to sign
   in, but it can fake the visitor address in the audit log.
+- While the gateway is stopped, another app on the device could take over its
+  ports and receive visitors' sessions. Install only apps you trust, and stop
+  `cloudflared` when you stop the gateway for longer.
 - **Administrator recovery** in the app replaces the `recover-admin` command,
   and asks for the device's screen lock.
 
@@ -196,7 +199,7 @@ only Windows has service support.
 ```sh
 go test ./...
 go build -o passkey-gateway ./cmd/passkey-gateway
-cd e2e && npm install && npx playwright install chromium && cd ..
+cd e2e && npm ci && npx playwright install chromium && cd ..
 node e2e/run.js ./passkey-gateway
 ```
 

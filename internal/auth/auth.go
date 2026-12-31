@@ -21,14 +21,15 @@ import (
 const (
 	ceremonyTTL = 5 * time.Minute
 	codeTTL     = time.Minute
-	maxPending  = 10000
+	// The most sign-in attempts, codes and clients remembered at once. Newer
+	// ones replace older ones, so that a flood cannot keep everyone else out.
+	maxPending = 20000
 	// FreshFor is how long a passkey use counts as recent for sensitive changes.
 	FreshFor = 5 * time.Minute
 )
 
 var (
 	ErrExpired = errors.New("this attempt expired, please try again")
-	ErrBusy    = errors.New("too many attempts in progress, please try again shortly")
 	ErrDenied  = errors.New("sign-in refused")
 	ErrCloned  = errors.New("passkey signature counter went backwards; it may have been copied")
 )
@@ -58,6 +59,38 @@ type Grant struct {
 	expires   time.Time
 }
 
+// pending holds values that can be taken once, for a limited time.
+type pending[T any] struct {
+	items map[string]T
+	order []string // oldest first; may include values already taken
+}
+
+func (p *pending[T]) add(id string, v T) {
+	if len(p.order) >= maxPending {
+		delete(p.items, p.order[0])
+		p.order = p.order[1:]
+	}
+	p.items[id] = v
+	p.order = append(p.order, id)
+}
+
+func (p *pending[T]) take(id string) (T, bool) {
+	v, ok := p.items[id]
+	delete(p.items, id)
+	return v, ok
+}
+
+// expire drops the oldest values, up to the first that is still valid.
+func (p *pending[T]) expire(over func(T) bool) {
+	for len(p.order) > 0 {
+		if v, ok := p.items[p.order[0]]; ok && !over(v) {
+			return
+		}
+		delete(p.items, p.order[0])
+		p.order = p.order[1:]
+	}
+}
+
 type client struct {
 	lim  *rate.Limiter
 	seen time.Time
@@ -68,8 +101,8 @@ type Service struct {
 	wa *webauthn.WebAuthn
 
 	mu         sync.Mutex
-	ceremonies map[string]ceremony
-	codes      map[string]Grant
+	ceremonies pending[ceremony]
+	codes      pending[Grant]
 	clients    map[netip.Prefix]*client
 }
 
@@ -90,30 +123,26 @@ func New(st *store.Store, authURL *url.URL) (*Service, error) {
 	}
 	return &Service{
 		st: st, wa: wa,
-		ceremonies: map[string]ceremony{},
-		codes:      map[string]Grant{},
+		ceremonies: pending[ceremony]{items: map[string]ceremony{}},
+		codes:      pending[Grant]{items: map[string]Grant{}},
 		clients:    map[netip.Prefix]*client{},
 	}, nil
 }
 
-func (s *Service) put(c ceremony) (string, error) {
+func (s *Service) put(c ceremony) string {
 	id, _ := store.NewToken()
 	c.expires = s.st.Now().Add(ceremonyTTL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.ceremonies) >= maxPending {
-		return "", ErrBusy
-	}
-	s.ceremonies[id] = c
-	return id, nil
+	s.ceremonies.add(id, c)
+	return id
 }
 
 // take removes a ceremony so that each challenge can be answered only once.
 func (s *Service) take(id string, k kind) (ceremony, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok := s.ceremonies[id]
-	delete(s.ceremonies, id)
+	c, ok := s.ceremonies.take(id)
 	if !ok || c.kind != k || !s.st.Now().Before(c.expires) {
 		return ceremony{}, ErrExpired
 	}
@@ -127,8 +156,7 @@ func (s *Service) beginLogin(k kind, userID int64) (*protocol.CredentialAssertio
 	if err != nil {
 		return nil, "", err
 	}
-	id, err := s.put(ceremony{kind: k, data: *data, userID: userID})
-	return opts, id, err
+	return opts, s.put(ceremony{kind: k, data: *data, userID: userID}), nil
 }
 
 func (s *Service) finishLogin(k kind, id string, r *http.Request) (*store.User, ceremony, error) {
@@ -195,8 +223,7 @@ func (s *Service) beginRegistration(u *store.User, c ceremony) (*protocol.Creden
 		return nil, "", err
 	}
 	c.data, c.userID = *data, u.ID
-	id, err := s.put(c)
-	return opts, id, err
+	return opts, s.put(c), nil
 }
 
 func (s *Service) finishRegistration(c ceremony, r *http.Request) (*store.User, *webauthn.Credential, error) {
@@ -256,16 +283,13 @@ func (s *Service) FinishAdd(id, label string, userID int64, r *http.Request) err
 
 // --- one-time codes ---
 
-func (s *Service) IssueCode(g Grant) (string, error) {
+func (s *Service) IssueCode(g Grant) string {
 	code, _ := store.NewToken()
 	g.expires = s.st.Now().Add(codeTTL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.codes) >= maxPending {
-		return "", ErrBusy
-	}
-	s.codes[code] = g
-	return code, nil
+	s.codes.add(code, g)
+	return code
 }
 
 // RedeemCode returns the sign-in session behind a code. A code is used up by
@@ -273,8 +297,7 @@ func (s *Service) IssueCode(g Grant) (string, error) {
 func (s *Service) RedeemCode(code string, appID int64, state string) (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g, ok := s.codes[code]
-	delete(s.codes, code)
+	g, ok := s.codes.take(code)
 	if !ok || g.AppID != appID || g.State != state || !s.st.Now().Before(g.expires) {
 		return 0, false
 	}
@@ -315,7 +338,10 @@ func (s *Service) Allow(ip string) bool {
 	c := s.clients[key]
 	if c == nil {
 		if len(s.clients) >= maxPending {
-			return false
+			for other := range s.clients { // any one will do; it only gets a full bucket again
+				delete(s.clients, other)
+				break
+			}
 		}
 		c = &client{lim: rate.NewLimiter(rate.Every(2*time.Second), 20)}
 		s.clients[key] = c
@@ -329,16 +355,8 @@ func (s *Service) Cleanup() {
 	now := s.st.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id, c := range s.ceremonies {
-		if now.After(c.expires) {
-			delete(s.ceremonies, id)
-		}
-	}
-	for id, g := range s.codes {
-		if now.After(g.expires) {
-			delete(s.codes, id)
-		}
-	}
+	s.ceremonies.expire(func(c ceremony) bool { return now.After(c.expires) })
+	s.codes.expire(func(g Grant) bool { return now.After(g.expires) })
 	for ip, c := range s.clients {
 		if time.Since(c.seen) > time.Minute { // the bucket is full again by then
 			delete(s.clients, ip)
